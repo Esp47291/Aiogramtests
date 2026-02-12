@@ -9,71 +9,69 @@ from aiogram.types import (
     InlineKeyboardButton, CallbackQuery
 )
 from aiogram.utils import keyboard
+from aiogram.fsm.state import State, StatesGroup
+from forms.user import Form
+from aiogram.fsm.context import FSMContext
+
 
 router = Router()
 
-def get_main_reply_keyboard():
-    keyboard = ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="/about")],
-            [KeyboardButton(text="/start"), KeyboardButton(text="/help") ]
-        ],
-        resize_keyboard=True
-    )
-
-    return keyboard
-
-
-def get_main_inline_keyboard():
-    keyboard = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="Открыть сайт", url="https://itproger.com")],
-            [InlineKeyboardButton(text="Подробнее", callback_data="info_more")]
-        ]
-    )
-
-    return keyboard
-
-
-@router.callback_query(lambda c: c.data == "info_more")
-async def process_more_info(callback: CallbackQuery):
-    await callback.message.answer("Вот более подробная информация")
-    await callback.answer()
-
-
-
 @router.message(Command("start"))
-@router.message(F.text.lower() == "старт")
-async def start(message: Message):
-    await message.answer("""*Добро пожаловать в Brude Seller Bot* ✨
-
-_Давно хотел приобрести качественные Venmo аккаунты с балансом? Тебе определенно к нам!_ ⭐️
-
-Ниже располагается меню, ознакамливайся 🎲\n\nНапиши /help для помощи""",
-    parse_mode="Markdown")
+async def start (message: Message, state: FSMContext):
+    await message.answer("Давайте начнём заполнять анкету!\nСперва введите ваше имя:")
+    await state.set_state(Form.name)
 
 
+@router.message(Command("cancel"))
+async def cancel_form(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer("Анкета отклонена")
 
-@router.message(Command("help"))
-async def help(message: Message):
-    help_text = (
-        "Команды:\n"
-        "<b>/start</b> - запустить бот\n"
-        "<i>/help</i> - <a href='https://google.com'>список команд</a>\n"
-        "<b>/about</b> - про нас"
-    )
-    await message.answer(help_text, parse_mode="HTML",
-                         reply_markup=get_main_reply_keyboard())
+@router.message(Form.age, F.text)
+async def process_age(message: Message, state: FSMContext):
+    if not message.text.isdigit():
+        await message.answer("Возраст должен быть числом")
+        return
+
+    if int(message.text) < 1 or int(message.text) > 100:
+        await message.answer("Возраст должен быть от 1 до 100")
+        return
+
+    await state.update_data(age=int(message.text))
+
+    await message.answer("Отлично!\nА теперь введите ваш возраст:")
+    await state.set_state(Form.age)
 
 
+@router.message(Form.email, F.text)
+async def process_email(message: Message, state: FSMContext):
+    email_text =   message.text
+    if "@" not in email_text or "." not in email_text:
+        await message.answer("Email неккоректный")
+        return
+
+    await state.update_data(email=email_text)
+
+    await message.answer("Отлично!\nА теперь введите ваш email:")
+    await state.set_state(Form.email)
 
 
-@router.message(Command("about"))
-async def about(message: Message):
-    await message.answer(f"Мы занимаемся продажей бананов. Тебе интересно узнать о нас поподробнее {message.from_user.full_name}?",
-                         reply_markup=get_main_inline_keyboard())
+@router.message(Form.city, F.text)
+async def process_city(message: Message, state: FSMContext):
+    city_text = message.text
+
+    await state.update_data(city=city_text)
+
+    await message.answer("Отлично!\nА теперь введите ваш город:")
+    await state.set_state(Form.city)
 
 
-@router.message()
-async def start(message: Message):
-    await message.answer("Вы отправили неправильную команду")
+    data = await state.get_data()
+    name = data["name"]
+    age = data["age"]
+    email = data["email"]
+    city = data["city"]
+
+    await message.answer(f"Анкета готова!\nИмя:{name}\nВозраст:{age}\n Email:{email}\nГород:{city}")
+    await state.clear()
+
